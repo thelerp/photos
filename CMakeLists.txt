@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(LerpKit 1.0 REQUIRED)
-find_package(Qt6 REQUIRED COMPONENTS Core Gui)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui DBus)
 find_package(PkgConfig REQUIRED)
 
 pkg_check_modules(GLYCIN REQUIRED IMPORTED_TARGET glycin-2)
@@ -40,6 +40,7 @@ target_link_libraries(lerp-core-view PUBLIC
   PkgConfig::GLYCIN
   Qt6::Core
   Qt6::Gui
+  Qt6::DBus
   pthread
   dl
   m

@@ -1,15 +1,16 @@
 #include "ViewerApp.hpp"
 
 #include <QClipboard>
-#include <QDir>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QPointer>
-#include <QSaveFile>
 #include <QStandardPaths>
+#include <QUrl>
 
 #include <filesystem>
 #include <utility>
@@ -450,30 +451,38 @@ void ViewerApp::setAsWallpaper() {
   const auto* cur = m_col.current();
   if (!cur) return;
   const QString wpPath = QString::fromStdString(cur->path.string());
-  const QString cfgPath = QDir::homePath() + QStringLiteral("/.config/lerp/config.json");
+  const QString wpName = QString::fromStdString(cur->name);
 
-  QJsonObject root;
-  {
-    QFile in(cfgPath);
-    if (in.open(QIODevice::ReadOnly)) {
-      const auto doc = QJsonDocument::fromJson(in.readAll());
-      if (doc.isObject()) root = doc.object();
-    }
-  }
-  QJsonObject bar = root.value(QStringLiteral("bar")).toObject();
-  bar.insert(QStringLiteral("wallpaperPath"), wpPath);
-  root.insert(QStringLiteral("bar"), bar);
-
-  QDir().mkpath(QFileInfo(cfgPath).absolutePath());
-  QSaveFile out(cfgPath);
-  if (!out.open(QIODevice::WriteOnly) ||
-      out.write(QJsonDocument(root).toJson(QJsonDocument::Indented)) < 0 ||
-      !out.commit()) {
-    m_win->showToast(QStringLiteral("Could not update Lerp wallpaper config"), ToastTone::Danger);
+  // Set wallpaper via org.freedesktop.portal.Wallpaper.
+  QDBusConnection bus = QDBusConnection::sessionBus();
+  if (!bus.isConnected()) {
+    m_win->showToast(QStringLiteral("Session D-Bus unavailable"), ToastTone::Danger);
     return;
   }
-  m_win->showToast(QStringLiteral("Wallpaper set to %1").arg(QString::fromStdString(cur->name)),
-                   ToastTone::Success, 2200);
+
+  QDBusMessage msg = QDBusMessage::createMethodCall(
+      QStringLiteral("org.freedesktop.portal.Desktop"),
+      QStringLiteral("/org/freedesktop/portal/desktop"),
+      QStringLiteral("org.freedesktop.portal.Wallpaper"),
+      QStringLiteral("SetWallpaperURI"));
+  QVariantMap opts;
+  opts.insert(QStringLiteral("show-preview"), false);
+  opts.insert(QStringLiteral("set-on"), QStringLiteral("background"));
+  msg << QString() << QUrl::fromLocalFile(wpPath).toString() << opts;
+
+  auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg, 5000), this);
+  connect(watcher, &QDBusPendingCallWatcher::finished, this,
+          [this, wpName](QDBusPendingCallWatcher* w) {
+            w->deleteLater();
+            const QDBusMessage reply = w->reply();
+            if (reply.type() == QDBusMessage::ErrorMessage) {
+              m_win->showToast(QStringLiteral("Could not update desktop wallpaper"),
+                               ToastTone::Danger);
+              return;
+            }
+            m_win->showToast(QStringLiteral("Wallpaper set to %1").arg(wpName),
+                             ToastTone::Success, 2200);
+          });
 }
 
 void ViewerApp::saveTransformedCopy() {
