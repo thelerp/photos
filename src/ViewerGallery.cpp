@@ -8,74 +8,73 @@
 #include <filesystem>
 #include <utility>
 
-namespace lerpos::viewer::ui {
-
 using namespace lerp::kit;
-using lerpos::viewer::LibrarySection;
-using lerpos::viewer::PhotoLibrary;
+using lerp::viewer::LibrarySection;
+using lerp::viewer::PhotoLibrary;
+using lerp::viewer::ui::ViewerApp;
 
 // MODE 0: Gallery View Construction & Overlays
 
 void ViewerApp::buildGalleryView() {
-  m_galleryWrap = new FlexItem(FlexDirection::Column);
-  m_galleryWrap->setSpacing(Tokens::Space::None);
-  m_viewStack->addPage(QStringLiteral("gallery"), QStringLiteral("Gallery"), IconId::Gallery, m_galleryWrap);
-
-  m_gallerySheet = new FlexItem(FlexDirection::Column);
-  m_gallerySheet->setBackground(ColorRole::WindowBg, Tokens::Radius::None);
-  m_gallerySheet->setClip(true);
-  m_galleryWrap->addChild(m_gallerySheet, 1.0);
-
+  namespace ui = lerp::kit::ui;
   m_galleryCanvas = new PhotoGalleryCanvas();
   m_galleryCanvas->setOnOpenPhoto([this](std::size_t idx) { openGalleryIndexInLightbox(idx); });
   m_galleryCanvas->setOnToggleFavorite([this](std::size_t idx) { toggleGalleryIndexFavorite(idx); });
   m_galleryCanvas->setOnToggleSelect([this](std::size_t idx) { toggleGalleryIndexSelect(idx); });
   m_galleryCanvas->setOnContextMenu([this](std::size_t idx, QPointF pos) { openGalleryTileMenu(idx, pos); });
   m_galleryCanvas->setOnDensitySynced([this](int d) { syncDensityButtons(d); });
-  m_gallerySheet->addChild(m_galleryCanvas, 1.0);
 
-  m_galleryEmpty = new StatusPage();
-  m_galleryEmpty->setIcon(IconId::Gallery);
-  m_galleryEmpty->setTitle(QStringLiteral("No Photos Here"));
-  m_galleryEmpty->setDescription(QStringLiteral("Open images or add a watched folder to populate this library view."));
-  m_galleryEmpty->setPrimaryAction(QStringLiteral("Open Images"), [this]() { promptOpenPath(); });
-  m_galleryEmpty->setSecondaryAction(QStringLiteral("Add Folder"), [this]() { promptAddWatchedFolder(); });
-  m_galleryEmpty->setVisibleInLayout(false);
-  m_gallerySheet->addChild(m_galleryEmpty, 1.0);
+  m_galleryWrap = ui::VStack()
+      .spacing(Tokens::Space::None)
+      .children(
+          ui::VStack()
+              .ref(m_gallerySheet)
+              .bg(ColorRole::WindowBg, Tokens::Radius::None)
+              .clip(true)
+              .grow(1.0)
+              .children(
+                  ui::Child(m_galleryCanvas, 1.0),
+                  ui::StatusPage(QStringLiteral("No Photos Here"),
+                                 QStringLiteral("Open images or add a watched folder to populate this library view."))
+                      .ref(m_galleryEmpty)
+                      .icon(IconId::Gallery)
+                      .primaryAction(QStringLiteral("Open Images"), [this]() { promptOpenPath(); })
+                      .secondaryAction(QStringLiteral("Add Folder"), [this]() { promptAddWatchedFolder(); })
+                      .grow(1.0)
+                      .also([](StatusPage* p) { p->setVisibleInLayout(false); })));
+  m_viewStack->addPage(QStringLiteral("gallery"), QStringLiteral("Gallery"), IconId::Gallery, m_galleryWrap);
 
   // Floating Bottom-Center Multi-Select Action Capsule inside Gallery Sheet
-  m_selectBar = new FlexItem(FlexDirection::Row, m_gallerySheet);
-  m_selectBar->setPadding(Tokens::Space::Xs, Tokens::Space::Md);
-  m_selectBar->setSpacing(Tokens::Space::Xs);
-  m_selectBar->setAlign(FlexAlign::Center);
-  m_selectBar->setBackground(ColorRole::PopoverBg, Tokens::Radius::Pill);
-  m_selectBar->setCornerCurve(CornerCurve::Circular);
-  m_selectBar->setZ(25.0);
-  m_selectBar->setVisible(false);
-
-  m_selectCountLbl = new Label();
-  m_selectCountLbl->setFontSize(Tokens::Type::Label);
-  m_selectCountLbl->setFontWeight(QFont::DemiBold);
-  m_selectCountLbl->setColorRole(ColorRole::Text);
-  m_selectBar->addChild(m_selectCountLbl, 0.0);
-
-  auto addSelBtn = [&](IconId ic, const QString& txt, ButtonVariant var, std::function<void()> cb) {
-    auto* b = new Button();
-    b->setIcon(ic);
-    b->setIconSize(13.0);
-    b->setText(txt);
-    b->setFontSize(Tokens::Type::Label);
-    b->setVariant(var);
-    b->setRadius(Tokens::Radius::Pill);
-    b->setCornerCurve(CornerCurve::Circular);
-    b->setControlHeight(Tokens::ControlSize::Sm);
-    b->setOnClick(std::move(cb));
-    m_selectBar->addChild(b, 0.0);
+  auto makeSelBtn = [](IconId ic, const QString& txt, ButtonVariant var, std::function<void()> cb) {
+    return ui::Btn(txt)
+        .icon(ic)
+        .iconSize(13.0)
+        .font(Tokens::Type::Label, QFont::Medium)
+        .variant(var)
+        .radius(Tokens::Radius::Pill)
+        .also([](Button* b) { b->setCornerCurve(CornerCurve::Circular); })
+        .controlHeight(Tokens::ControlSize::Sm)
+        .onClick(std::move(cb));
   };
-  addSelBtn(IconId::Heart, QStringLiteral("Favorite"), ButtonVariant::Ghost, [this]() { batchFavoriteSelected(); });
-  addSelBtn(IconId::FolderPlus, QStringLiteral("Album"), ButtonVariant::Ghost, [this]() { showBatchAlbumMenu(); });
-  addSelBtn(IconId::Trash, QStringLiteral("Trash"), ButtonVariant::Danger, [this]() { batchTrashSelected(); });
-  addSelBtn(IconId::Check, QStringLiteral("Done"), ButtonVariant::Primary, [this]() { toggleSelectMode(); });
+
+  m_selectBar = ui::HStack()
+      .padding(Tokens::Space::Xs, Tokens::Space::Md)
+      .spacing(Tokens::Space::Xs)
+      .align(FlexAlign::Center)
+      .bg(ColorRole::PopoverBg, Tokens::Radius::Pill)
+      .curve(CornerCurve::Circular)
+      .z(25.0)
+      .also([](FlexItem* f) { f->setVisible(false); })
+      .children(
+          ui::Text()
+              .ref(m_selectCountLbl)
+              .font(Tokens::Type::Label, QFont::DemiBold)
+              .color(ColorRole::Text),
+          makeSelBtn(IconId::Heart, QStringLiteral("Favorite"), ButtonVariant::Ghost, [this]() { batchFavoriteSelected(); }),
+          makeSelBtn(IconId::FolderPlus, QStringLiteral("Album"), ButtonVariant::Ghost, [this]() { showBatchAlbumMenu(); }),
+          makeSelBtn(IconId::Trash, QStringLiteral("Trash"), ButtonVariant::Danger, [this]() { batchTrashSelected(); }),
+          makeSelBtn(IconId::Check, QStringLiteral("Done"), ButtonVariant::Primary, [this]() { toggleSelectMode(); }))
+      .mount(m_gallerySheet);
 
   connect(m_gallerySheet, &QQuickItem::widthChanged, this, [this]() { positionGalleryOverlays(); });
   connect(m_gallerySheet, &QQuickItem::heightChanged, this, [this]() { positionGalleryOverlays(); });
@@ -284,10 +283,10 @@ void ViewerApp::refreshGalleryView(bool resetScroll) {
 
 void ViewerApp::openGalleryIndexInLightbox(std::size_t idx) {
   if (idx >= m_galleryFiltered.size()) return;
-  std::vector<lerpos::viewer::ImageItem> items;
+  std::vector<lerp::viewer::ImageItem> items;
   items.reserve(m_galleryFiltered.size());
   for (const auto& r : m_galleryFiltered) {
-    lerpos::viewer::ImageItem it;
+    lerp::viewer::ImageItem it;
     it.path = r.path;
     it.name = r.name;
     it.sizeBytes = r.sizeBytes;
@@ -524,5 +523,3 @@ void ViewerApp::promptAddWatchedFolder() {
   };
   showFileChooser(m_win, spec);
 }
-
-} // namespace lerpos::viewer::ui

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PhotoLibrary.h"
-#include "lerp/kit/LerpKit.hpp"
+#include <lerp/kit/UI.hpp>
 
 #include <QCursor>
 #include <QElapsedTimer>
@@ -14,7 +14,6 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointF>
-#include <QPointer>
 #include <QQuickPaintedItem>
 #include <QRectF>
 #include <QString>
@@ -29,7 +28,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace lerpos::viewer::ui {
+namespace lerp::viewer::ui {
 
 using namespace lerp::kit;
 
@@ -90,8 +89,8 @@ public:
     rebuildLayout();
   }
 
-  void setDensity(int d) {
-    const int c = std::clamp(d, 0, 2);
+  void setDensity(int density) {
+    const int c = std::clamp(density, 0, 2);
     static constexpr qreal kPresetWidths[3] = {256.0, 172.0, 114.0};
     m_density = c;
     setTileWidthInternal(kPresetWidths[c], false);
@@ -527,14 +526,12 @@ private:
     const qreal target = visible ? 1.0 : 0.0;
     if (qFuzzyCompare(m_scrollOpacity, target)) return;
     const int dur = visible ? 90 : 260;
-    QPointer<PhotoGalleryCanvas> self(this);
-    Motion::animateScalar(
+    Motion::to(
         this, "gallery_scroll_fade", m_scrollOpacity, target, dur,
         visible ? QEasingCurve::OutCubic : QEasingCurve::InOutQuad,
-        [self](qreal v) {
-          if (!self) return;
-          self->m_scrollOpacity = std::clamp<qreal>(v, 0.0, 1.0);
-          self->update();
+        [](PhotoGalleryCanvas* raw, qreal v) {
+          raw->m_scrollOpacity = std::clamp<qreal>(v, 0.0, 1.0);
+          raw->update();
         });
   }
 
@@ -695,4 +692,4 @@ private:
   std::function<void(int)> m_onDensitySynced;
 };
 
-} // namespace lerpos::viewer::ui
+} // namespace lerp::viewer::ui
