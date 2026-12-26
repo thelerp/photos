@@ -1,7 +1,4 @@
-// Pure C++23 Lerp Photos (Image Viewer) on liblerpkit.
-// Sandboxed libglycin-2 decoder (bwrap + seccomp + memfd) with QImageReader fallback for RAW/PSD/XCF,
-// GPU mipmapped zoom/pan canvas, crisp SVG zoom re-rasterization, streaming animation, dual-lane worker,
-// ±1 neighbor LRU prefetch, Exiv2 EXIF 2.3 + unpremultiplied RGB histogram.
+// Image viewer and library application (libglycin-2/QImageReader decode, Exiv2 metadata, histogram).
 #include "ViewerApp.hpp"
 #include "lerp/kit/AppEntry.hpp"
 
@@ -18,11 +15,25 @@
 #include <string_view>
 #include <utility>
 
-namespace lerpos::viewer::ui {
-
 using namespace lerp::kit;
-using lerpos::viewer::LibrarySection;
-using lerpos::viewer::PhotoRecord;
+using lerp::viewer::LibrarySection;
+using lerp::viewer::PhotoRecord;
+using lerp::viewer::ui::ViewerApp;
+
+namespace {
+auto makeCircularIconBtn(IconId icon, std::function<void()> onClick,
+                         qreal size = Tokens::ControlSize::Sm,
+                         qreal iconPx = 15.0,
+                         ButtonVariant variant = ButtonVariant::Ghost) {
+  return ui::Btn(icon)
+      .iconSize(iconPx)
+      .variant(variant)
+      .circular(true)
+      .controlHeight(size)
+      .fixedWidth(size)
+      .onClick(std::move(onClick));
+}
+} // namespace
 
 ViewerApp::ViewerApp(int argc, char* argv[], bool pluginMode)
     : m_pluginMode(pluginMode)
@@ -36,7 +47,7 @@ ViewerApp::ViewerApp(int argc, char* argv[], bool pluginMode)
       if (ui->owner) fn();
     });
   };
-  cbs.onScanDone = [this](lerpos::viewer::ImageCollection col) {
+  cbs.onScanDone = [this](lerp::viewer::ImageCollection col) {
     m_col = std::move(col);
     m_filmstrip->setItems(m_col.items(), m_col.currentIndex());
     syncFilmstripVisibility(true);
@@ -157,7 +168,7 @@ ViewerApp::ViewerApp(int argc, char* argv[], bool pluginMode)
       m_library.addWatchedFolder(dropped.front());
       m_library.saveState();
       m_activeSection = LibrarySection::Folder;
-      m_activeKey = lerpos::viewer::PhotoLibrary::canonicalFolderKey(dropped.front());
+      m_activeKey = lerp::viewer::PhotoLibrary::canonicalFolderKey(dropped.front());
       setViewMode(0);
       syncWatchedFoldersWatcher();
       rebuildSidebar();
@@ -175,7 +186,7 @@ ViewerApp::ViewerApp(int argc, char* argv[], bool pluginMode)
     if (!paths.empty() && std::filesystem::is_directory(paths.front())) {
       m_library.addWatchedFolder(paths.front());
       m_activeSection = LibrarySection::Folder;
-      m_activeKey = lerpos::viewer::PhotoLibrary::canonicalFolderKey(paths.front());
+      m_activeKey = lerp::viewer::PhotoLibrary::canonicalFolderKey(paths.front());
       syncWatchedFoldersWatcher();
     }
     setViewMode(0);
@@ -227,286 +238,248 @@ void ViewerApp::syncDensityButtons(int density) {
 }
 
 void ViewerApp::buildUi() {
+  namespace ui = lerp::kit::ui;
   // Left: Full-Height Native Sidebar (y = 0 to bottom)
-  m_sidebar = new Sidebar();
-  m_sidebar->setSelectionStyle(SidebarSelectionStyle::Neutral);
-  m_sideAddBtn = makeIconButton(IconId::Plus, [this]() { openAddMenu(m_sideAddBtn); },
-                                Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true);
-  m_sidebar->setTitleHeader(m_win, QStringLiteral("Photos"), m_sideAddBtn);
-  m_sidebar->setOnSelected([this](const QString& id) { onSidebarSelected(id); });
+  m_sideAddBtn = makeCircularIconBtn(IconId::Plus, [this]() { openAddMenu(m_sideAddBtn); });
+  m_sidebar = ui::Sidebar()
+      .selectionStyle(SidebarSelectionStyle::Neutral)
+      .titleHeader(m_win, QStringLiteral("Photos"), m_sideAddBtn)
+      .onSelected([this](const QString& id) { onSidebarSelected(id); });
 
   // Right: Clean Borderless HeaderBar + Dual-Mode Content Pane
-  m_mainPane = new FlexItem(FlexDirection::Column);
-  m_mainPane->setBackground(ColorRole::WindowBg, Tokens::Radius::None);
-
-  m_headerBar = new HeaderBar();
-  m_headerBar->setHeightPx(Tokens::ControlSize::Header);
-  m_headerBar->attachToWindow(m_win, /*showWindowControls=*/true);
-
-  // HeaderBar Left
-  m_sidebarToggleBtn = makeIconButton(IconId::PanelLeft, [this]() { toggleSidebar(); },
-                                      Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true);
-  m_sidebarToggleBtn->setActive(m_sidebarOpen);
-  m_headerBar->left()->addChild(m_sidebarToggleBtn, 0.0);
-
-  m_backBtn = makeIconButton(IconId::ChevL, [this]() { enterGalleryFromLightbox(); },
-                             Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true);
-  m_backBtn->setVisibleInLayout(false);
-  m_headerBar->left()->addChild(m_backBtn, 0.0);
-
-  m_windowTitle = new WindowTitle();
-  m_windowTitle->setAlign(FlexAlign::Start);
-  m_windowTitle->setTitle(QStringLiteral("All Photos"));
-  m_headerBar->left()->addChild(m_windowTitle, 0.0);
-
-  m_busySpinner = new Spinner();
-  m_busySpinner->setSize(16.0);
-  m_busySpinner->setColorRole(ColorRole::TextMuted);
-  m_busySpinner->setSpinning(false);
-  m_busySpinner->setVisible(false);
-  m_headerBar->left()->addChild(m_busySpinner, 0.0);
-
-  // HeaderBar Right: Gallery Actions
-  m_galHeaderActions = new FlexItem(FlexDirection::Row);
-  m_galHeaderActions->setAlign(FlexAlign::Center);
-  m_galHeaderActions->setSpacing(Tokens::Space::Xs);
-
-  m_searchToggleBtn = makeIconButton(IconId::Search, [this]() { openGallerySearch(); },
-                                     Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true);
-  m_galHeaderActions->addChild(m_searchToggleBtn, 0.0);
-
-  m_searchWrap = new FlexItem(FlexDirection::Row);
-  m_searchWrap->setAlign(FlexAlign::Center);
-  m_searchWrap->setSpacing(Tokens::Space::Xs);
-  m_searchWrap->setVisibleInLayout(false);
-
-  m_searchField = new SearchField();
-  m_searchField->setPlaceholder(QStringLiteral("Search photos…"));
-  m_searchField->setShowNavigation(false);
-  m_searchField->setFixedWidth(196.0);
-  m_searchField->setOnTextChanged([this](const QString& q) {
-    m_searchQuery = q.trimmed().toStdString();
-    refreshGalleryView(true);
-  });
-  m_searchWrap->addChild(m_searchField, 0.0);
-  m_searchWrap->addChild(makeIconButton(IconId::X, [this]() { closeGallerySearch(); },
-                                        Tokens::ControlSize::Xs, 12.0, ButtonVariant::Ghost, true),
-                         0.0);
-  m_galHeaderActions->addChild(m_searchWrap, 0.0);
-
-  m_selectBtn = new Button();
-  m_selectBtn->setText(QStringLiteral("Select"));
-  m_selectBtn->setFontSize(Tokens::Type::BodySm);
-  m_selectBtn->setVariant(ButtonVariant::Ghost);
-  m_selectBtn->setRadius(Tokens::Radius::Pill);
-  m_selectBtn->setCornerCurve(CornerCurve::Circular);
-  m_selectBtn->setControlHeight(Tokens::ControlSize::Sm);
-  m_selectBtn->setOnClick([this]() { toggleSelectMode(); });
-  m_galHeaderActions->addChild(m_selectBtn, 0.0);
-
-  m_densityBtn = makeIconButton(IconId::Grid, [this]() {
-    const int next = (m_currentDensity + 1) % 3;
-    syncDensityButtons(next);
-    m_galleryCanvas->setDensity(next);
-  }, Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true);
+  m_galHeaderActions = ui::HStack()
+      .align(FlexAlign::Center)
+      .spacing(Tokens::Space::Xs)
+      .children(
+          makeCircularIconBtn(IconId::Search, [this]() { openGallerySearch(); })
+              .ref(m_searchToggleBtn),
+          ui::HStack()
+              .ref(m_searchWrap)
+              .align(FlexAlign::Center)
+              .spacing(Tokens::Space::Xs)
+              .visible(false)
+              .children(
+                  ui::SearchField(QStringLiteral("Search photos…"))
+                      .ref(m_searchField)
+                      .showNavigation(false)
+                      .also([](SearchField* sf) { sf->setFixedWidth(196.0); })
+                      .onTextChanged([this](const QString& q) {
+                        m_searchQuery = q.trimmed().toStdString();
+                        refreshGalleryView(true);
+                      }),
+                  makeCircularIconBtn(IconId::X, [this]() { closeGallerySearch(); },
+                                      Tokens::ControlSize::Xs, 12.0)),
+          ui::Btn(QStringLiteral("Select"))
+              .ref(m_selectBtn)
+              .font(Tokens::Type::BodySm, QFont::Medium)
+              .variant(ButtonVariant::Ghost)
+              .radius(Tokens::Radius::Pill)
+              .also([](Button* b) { b->setCornerCurve(CornerCurve::Circular); })
+              .controlHeight(Tokens::ControlSize::Sm)
+              .onClick([this]() { toggleSelectMode(); }),
+          makeCircularIconBtn(IconId::Grid, [this]() {
+            const int next = (m_currentDensity + 1) % 3;
+            syncDensityButtons(next);
+            m_galleryCanvas->setDensity(next);
+          }).ref(m_densityBtn),
+          makeCircularIconBtn(IconId::MoreVertical, [this]() { openGalleryMenu(); })
+              .ref(m_galMenuBtn));
   syncDensityButtons(1);
-  m_galHeaderActions->addChild(m_densityBtn, 0.0);
 
-  m_galMenuBtn = makeIconButton(IconId::MoreVertical, [this]() { openGalleryMenu(); },
-                                Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true);
-  m_galHeaderActions->addChild(m_galMenuBtn, 0.0);
-  m_headerBar->right()->addChild(m_galHeaderActions, 0.0);
+  m_lbHeaderActions = ui::HStack()
+      .align(FlexAlign::Center)
+      .spacing(Tokens::Space::Xs)
+      .visible(false)
+      .children(
+          makeCircularIconBtn(IconId::Heart, [this]() { toggleCurrentPhotoFavorite(); })
+              .ref(m_favBtn),
+          makeCircularIconBtn(IconId::Gallery, [this]() { toggleFilmstrip(); })
+              .ref(m_filmstripBtn),
+          makeCircularIconBtn(IconId::Info, [this]() { toggleInspector(); })
+              .ref(m_infoBtn),
+          makeCircularIconBtn(IconId::MoreVertical, [this]() { openAppMenu(); })
+              .ref(m_menuBtn));
 
-  // HeaderBar Right: Lightbox Controls
-  m_lbHeaderActions = new FlexItem(FlexDirection::Row);
-  m_lbHeaderActions->setAlign(FlexAlign::Center);
-  m_lbHeaderActions->setSpacing(Tokens::Space::Xs);
-  m_lbHeaderActions->setVisibleInLayout(false);
+  m_headerBar = ui::HeaderBar()
+      .heightPx(Tokens::ControlSize::Header)
+      .attachTo(m_win, /*showControls=*/true)
+      .left(
+          makeCircularIconBtn(IconId::PanelLeft, [this]() { toggleSidebar(); })
+              .ref(m_sidebarToggleBtn)
+              .active(m_sidebarOpen),
+          makeCircularIconBtn(IconId::ChevL, [this]() { enterGalleryFromLightbox(); })
+              .ref(m_backBtn)
+              .visible(false),
+          ui::WindowTitle(QStringLiteral("All Photos"))
+              .ref(m_windowTitle)
+              .align(FlexAlign::Start),
+          ui::Spinner(16.0)
+              .ref(m_busySpinner)
+              .color(ColorRole::TextMuted)
+              .spinning(false)
+              .visible(false))
+      .right(
+          ui::Child(m_galHeaderActions, 0.0),
+          ui::Child(m_lbHeaderActions, 0.0));
 
-  m_favBtn = makeIconButton(IconId::Heart, [this]() { toggleCurrentPhotoFavorite(); },
-                            Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true);
-  m_filmstripBtn = makeIconButton(IconId::Gallery, [this]() { toggleFilmstrip(); },
-                                  Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true);
-  m_infoBtn = makeIconButton(IconId::Info, [this]() { toggleInspector(); },
-                             Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true);
-  m_menuBtn = makeIconButton(IconId::MoreVertical, [this]() { openAppMenu(); },
-                             Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true);
-
-  m_lbHeaderActions->addChild(m_favBtn, 0.0);
-  m_lbHeaderActions->addChild(m_filmstripBtn, 0.0);
-  m_lbHeaderActions->addChild(m_infoBtn, 0.0);
-  m_lbHeaderActions->addChild(m_menuBtn, 0.0);
-  m_headerBar->right()->addChild(m_lbHeaderActions, 0.0);
-
-  m_mainPane->addChild(m_headerBar, 0.0);
-
-  // Dual-Mode Content Stage Managed by Native ViewStack (Gallery OR Lightbox)
-  m_viewStack = new ViewStack();
-  m_mainPane->addChild(m_viewStack, 1.0);
+  m_viewStack = ui::ViewStack();
+  m_mainPane = ui::VStack()
+      .bg(ColorRole::WindowBg, Tokens::Radius::None)
+      .children(
+          ui::Child(m_headerBar, 0.0),
+          ui::Child(m_viewStack, 1.0));
 
   buildGalleryView();
   buildLightboxView();
   buildInspectorDrawer();
 
   // Mount Responsive OverlaySplitView
-  m_splitView = new OverlaySplitView();
-  m_splitView->setCollapseBreakpoint(760.0);
-  m_splitView->setSidebar(m_sidebar, 224.0);
-  m_splitView->setContent(m_mainPane);
-  m_splitView->setFrostedSidebar(true);
-  m_splitView->setOnCollapsedChanged([self = QPointer<ViewerApp>(this)](bool) {
-    if (!self || !self->m_splitView) return;
-    if (self->m_viewMode == 0) {
-      self->m_sidebarOpen = self->m_splitView->isSidebarShown();
-      if (self->m_sidebarToggleBtn) self->m_sidebarToggleBtn->setActive(self->m_sidebarOpen);
-      self->positionGalleryOverlays();
-    }
-  });
+  m_splitView = ui::OverlaySplitView()
+      .collapseBreakpoint(760.0)
+      .sidebar(m_sidebar, 224.0)
+      .content(m_mainPane)
+      .frostedSidebar(true)
+      .onCollapsedChanged([self = QPointer<ViewerApp>(this)](bool) {
+        auto* raw = self.data();
+        if (!raw || !raw->m_splitView) return;
+        if (raw->m_viewMode == 0) {
+          raw->m_sidebarOpen = raw->m_splitView->isSidebarShown();
+          if (raw->m_sidebarToggleBtn) raw->m_sidebarToggleBtn->setActive(raw->m_sidebarOpen);
+          raw->positionGalleryOverlays();
+        }
+      });
   m_win->contentRoot()->addChild(m_splitView, 1.0);
 }
 
 void ViewerApp::buildLightboxView() {
+  namespace ui = lerp::kit::ui;
   // MODE 1: INSTANT LIGHTBOX VIEW (Stage + Filmstrip + Collapsible Inspector)
-  m_lightboxWrap = new FlexItem(FlexDirection::Row);
-  m_lightboxWrap->setSpacing(Tokens::Space::None);
-  m_viewStack->addPage(QStringLiteral("lightbox"), QStringLiteral("Lightbox"), IconId::Maximize2, m_lightboxWrap);
-
-  m_sheet = new FlexItem(FlexDirection::Column);
-  m_sheet->setBackground(ColorRole::WindowBg, Tokens::Radius::None);
-  m_sheet->setClip(true);
-  m_lightboxWrap->addChild(m_sheet, 1.0);
-
-  // Stage container (holds GPU PhotoStageCanvas + Floating Overlays)
-  m_stageHost = new FlexItem(FlexDirection::Column);
-  m_stageHost->setClip(true);
-  m_sheet->addChild(m_stageHost, 1.0);
-
   m_canvas = new PhotoStageCanvas();
   m_canvas->setOnZoomChanged([this](bool fitMode, qreal scale) { syncZoomLabel(fitMode, scale); });
   m_canvas->setOnNeedFullRes([this]() { requestFullResUpgrade(); });
   m_canvas->setOnNeedVectorReraster([this](int w, int h) { scheduleVectorReraster(w, h); });
   m_canvas->setOnContextMenu([this](QPointF pos) { openCanvasContextMenu(pos); });
-  m_stageHost->addChild(m_canvas, 1.0);
-
-  m_emptyPage = new StatusPage();
-  m_emptyPage->setIcon(IconId::Gallery);
-  m_emptyPage->setTitle(QStringLiteral("No Image Open"));
-  m_emptyPage->setDescription(QStringLiteral("Open an image or folder, or return to your photo library."));
-  m_emptyPage->setPrimaryAction(QStringLiteral("Open Image"), [this]() { promptOpenPath(); });
-  m_emptyPage->setSecondaryAction(QStringLiteral("Back to Gallery"), [this]() { enterGalleryFromLightbox(); });
-  m_emptyPage->setVisibleInLayout(false);
-  m_stageHost->addChild(m_emptyPage, 1.0);
-
-  // Floating Overlays inside StageHost
-  // 1. Left / Right Floating Edge Navigation Circles
-  m_edgePrevBtn = makeIconButton(IconId::ChevL, [this]() { stepPrev(); },
-                                 Tokens::ControlSize::Lg, 17.0, ButtonVariant::Subtle, true);
-  m_edgePrevBtn->setParentItem(m_stageHost);
-  m_edgePrevBtn->setZ(20.0);
-  m_edgePrevBtn->setVisible(false);
-
-  m_edgeNextBtn = makeIconButton(IconId::ChevR, [this]() { stepNext(); },
-                                 Tokens::ControlSize::Lg, 17.0, ButtonVariant::Subtle, true);
-  m_edgeNextBtn->setParentItem(m_stageHost);
-  m_edgeNextBtn->setZ(20.0);
-  m_edgeNextBtn->setVisible(false);
-
-  // 2. Clean Single-Capsule Floating Bottom-Center Stage HUD (zero nested boxes!)
-  m_hudPill = new FlexItem(FlexDirection::Row, m_stageHost);
-  m_hudPill->setPadding(Tokens::Space::Xs, Tokens::Space::Sm);
-  m_hudPill->setSpacing(Tokens::Space::Xs);
-  m_hudPill->setAlign(FlexAlign::Center);
-  m_hudPill->setBackground(ColorRole::PopoverBg, Tokens::Radius::Pill);
-  m_hudPill->setCornerCurve(CornerCurve::Circular);
-  m_hudPill->setZ(22.0);
-  m_hudPill->setVisible(false);
-
-  auto addHudDivider = [this]() {
-    auto* sep = new Divider(true);
-    sep->setColorRole(ColorRole::BorderStrong);
-    sep->setImplicitHeight(14.0);
-    sep->setHeight(14.0);
-    sep->setOpacity(0.55);
-    m_hudPill->addChild(sep, 0.0);
-  };
-
-  m_hudPill->addChild(makeIconButton(IconId::ZoomOut, [this]() { m_canvas->zoomBy(1.0 / 1.25); },
-                                     Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true),
-                      0.0);
-
-  m_zoomBtn = new Button();
-  m_zoomBtn->setText(QStringLiteral("Fit"));
-  m_zoomBtn->setFontSize(Tokens::Type::Label);
-  m_zoomBtn->setFontWeight(QFont::Medium);
-  m_zoomBtn->setVariant(ButtonVariant::Ghost);
-  m_zoomBtn->setRadius(Tokens::Radius::Pill);
-  m_zoomBtn->setCornerCurve(CornerCurve::Circular);
-  m_zoomBtn->setControlHeight(Tokens::ControlSize::Sm);
-  m_zoomBtn->setFixedWidth(46.0);
-  m_zoomBtn->setOnClick([this]() { m_canvas->toggleFitActual(); });
-  m_hudPill->addChild(m_zoomBtn, 0.0);
-
-  m_hudPill->addChild(makeIconButton(IconId::ZoomIn, [this]() { m_canvas->zoomBy(1.25); },
-                                     Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true),
-                      0.0);
-
-  addHudDivider();
-
-  m_hudPill->addChild(makeIconButton(IconId::RotateCcw, [this]() {
-    m_col.rotateCcw();
-    applyTransformToDisplay(true);
-  }, Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true), 0.0);
-
-  m_hudPill->addChild(makeIconButton(IconId::RotateCw, [this]() {
-    m_col.rotateCw();
-    applyTransformToDisplay(true);
-  }, Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true), 0.0);
-
-  m_hudPill->addChild(makeIconButton(IconId::FlipH, [this]() {
-    m_col.toggleFlipH();
-    applyTransformToDisplay(false);
-  }, Tokens::ControlSize::Sm, 15.0, ButtonVariant::Ghost, true), 0.0);
-
-  addHudDivider();
-
-  m_animPlayBtn = makeIconButton(IconId::Pause, [this]() { toggleAnimPlayback(); },
-                                 Tokens::ControlSize::Sm, 14.0, ButtonVariant::Ghost, true);
-  m_animPlayBtn->setVisibleInLayout(false);
-  m_hudPill->addChild(m_animPlayBtn, 0.0);
-
-  m_hudPill->addChild(makeIconButton(IconId::Maximize2, [this]() { toggleFullscreen(); },
-                                     Tokens::ControlSize::Sm, 14.0, ButtonVariant::Ghost, true),
-                      0.0);
-
-  // 3. Floating Bottom-Left Metadata Pill (clickable -> opens Details Sheet)
-  m_whisperPill = new FlexItem(FlexDirection::Row, m_stageHost);
-  m_whisperPill->setPadding(Tokens::Space::Xs, Tokens::Space::Md);
-  m_whisperPill->setAlign(FlexAlign::Center);
-  m_whisperPill->setBackground(ColorRole::PopoverBg, Tokens::Radius::Pill);
-  m_whisperPill->setCornerCurve(CornerCurve::Circular);
-  m_whisperPill->setZ(21.0);
-  m_whisperPill->setVisible(false);
-  m_whisperPill->setOnClick([this]() { toggleInspector(); });
-
-  m_whisperLbl = new Label();
-  m_whisperLbl->setFontSize(Tokens::Type::Caption);
-  m_whisperLbl->setColorRole(ColorRole::TextMuted);
-  m_whisperPill->addChild(m_whisperLbl, 0.0);
-
-  connect(m_stageHost, &QQuickItem::widthChanged, this, [this]() { positionStageOverlays(); });
-  connect(m_stageHost, &QQuickItem::heightChanged, this, [this]() { positionStageOverlays(); });
-
-  // Collapsible Filmstrip at bottom of stage (wrapped in FlexItem for Motion::revealHeight)
-  m_filmstripWrap = new FlexItem(FlexDirection::Column);
-  m_filmstripWrap->setFixedHeight(kFilmstripHeight);
-  m_filmstripWrap->setVisibleInLayout(false);
 
   m_filmstrip = new FilmstripCanvas();
   m_filmstrip->setOnSelect([this](std::size_t idx) {
     if (m_col.selectIndex(idx)) loadCurrentImage();
   });
-  m_filmstripWrap->addChild(m_filmstrip, 0.0);
-  m_sheet->addChild(m_filmstripWrap, 0.0);
+
+  m_lightboxWrap = ui::HStack()
+      .spacing(Tokens::Space::None)
+      .children(
+          ui::VStack()
+              .ref(m_sheet)
+              .bg(ColorRole::WindowBg, Tokens::Radius::None)
+              .clip(true)
+              .grow(1.0)
+              .children(
+                  // Stage container (holds GPU PhotoStageCanvas + Floating Overlays)
+                  ui::VStack()
+                      .ref(m_stageHost)
+                      .clip(true)
+                      .grow(1.0)
+                      .children(
+                          ui::Child(m_canvas, 1.0),
+                          ui::StatusPage(QStringLiteral("No Image Open"),
+                                         QStringLiteral("Open an image or folder, or return to your photo library."))
+                              .ref(m_emptyPage)
+                              .icon(IconId::Gallery)
+                              .primaryAction(QStringLiteral("Open Image"), [this]() { promptOpenPath(); })
+                              .secondaryAction(QStringLiteral("Back to Gallery"), [this]() { enterGalleryFromLightbox(); })
+                              .grow(1.0)
+                              .also([](StatusPage* p) { p->setVisibleInLayout(false); })),
+                  // Collapsible Filmstrip at bottom of stage (wrapped in FlexItem for Motion::revealHeight)
+                  ui::VStack()
+                      .ref(m_filmstripWrap)
+                      .fixedHeight(kFilmstripHeight)
+                      .visible(false)
+                      .children(ui::Child(m_filmstrip, 0.0))));
+
+  m_viewStack->addPage(QStringLiteral("lightbox"), QStringLiteral("Lightbox"), IconId::Maximize2, m_lightboxWrap);
+
+  // Floating Overlays inside StageHost
+  // 1. Left / Right Floating Edge Navigation Circles
+  m_edgePrevBtn = makeCircularIconBtn(IconId::ChevL, [this]() { stepPrev(); },
+                                      Tokens::ControlSize::Lg, 17.0, ButtonVariant::Subtle)
+      .z(20.0)
+      .also([](Button* b) { b->setVisible(false); })
+      .mount(m_stageHost);
+
+  m_edgeNextBtn = makeCircularIconBtn(IconId::ChevR, [this]() { stepNext(); },
+                                      Tokens::ControlSize::Lg, 17.0, ButtonVariant::Subtle)
+      .z(20.0)
+      .also([](Button* b) { b->setVisible(false); })
+      .mount(m_stageHost);
+
+  // 2. Clean Single-Capsule Floating Bottom-Center Stage HUD (zero nested boxes!)
+  auto makeHudDivider = []() {
+    return ui::Divider(true)
+        .color(ColorRole::BorderStrong)
+        .height(14.0)
+        .opacity(0.55);
+  };
+
+  m_hudPill = ui::HStack()
+      .padding(Tokens::Space::Xs, Tokens::Space::Sm)
+      .spacing(Tokens::Space::Xs)
+      .align(FlexAlign::Center)
+      .bg(ColorRole::PopoverBg, Tokens::Radius::Pill)
+      .curve(CornerCurve::Circular)
+      .z(22.0)
+      .also([](FlexItem* f) { f->setVisible(false); })
+      .children(
+          makeCircularIconBtn(IconId::ZoomOut, [this]() { m_canvas->zoomBy(1.0 / 1.25); }),
+          ui::Btn(QStringLiteral("Fit"))
+              .ref(m_zoomBtn)
+              .font(Tokens::Type::Label, QFont::Medium)
+              .variant(ButtonVariant::Ghost)
+              .radius(Tokens::Radius::Pill)
+              .also([](Button* b) { b->setCornerCurve(CornerCurve::Circular); })
+              .controlHeight(Tokens::ControlSize::Sm)
+              .fixedWidth(46.0)
+              .onClick([this]() { m_canvas->toggleFitActual(); }),
+          makeCircularIconBtn(IconId::ZoomIn, [this]() { m_canvas->zoomBy(1.25); }),
+          makeHudDivider(),
+          makeCircularIconBtn(IconId::RotateCcw, [this]() {
+            m_col.rotateCcw();
+            applyTransformToDisplay(true);
+          }),
+          makeCircularIconBtn(IconId::RotateCw, [this]() {
+            m_col.rotateCw();
+            applyTransformToDisplay(true);
+          }),
+          makeCircularIconBtn(IconId::FlipH, [this]() {
+            m_col.toggleFlipH();
+            applyTransformToDisplay(false);
+          }),
+          makeHudDivider(),
+          makeCircularIconBtn(IconId::Pause, [this]() { toggleAnimPlayback(); },
+                              Tokens::ControlSize::Sm, 14.0)
+              .ref(m_animPlayBtn)
+              .visible(false),
+          makeCircularIconBtn(IconId::Maximize2, [this]() { toggleFullscreen(); },
+                              Tokens::ControlSize::Sm, 14.0))
+      .mount(m_stageHost);
+
+  // 3. Floating Bottom-Left Metadata Pill (clickable -> opens Details Sheet)
+  m_whisperPill = ui::HStack()
+      .padding(Tokens::Space::Xs, Tokens::Space::Md)
+      .align(FlexAlign::Center)
+      .bg(ColorRole::PopoverBg, Tokens::Radius::Pill)
+      .curve(CornerCurve::Circular)
+      .z(21.0)
+      .also([](FlexItem* f) { f->setVisible(false); })
+      .onClick([this]() { toggleInspector(); })
+      .children(
+          ui::Text()
+              .ref(m_whisperLbl)
+              .fontSize(Tokens::Type::Caption)
+              .color(ColorRole::TextMuted))
+      .mount(m_stageHost);
+
+  connect(m_stageHost, &QQuickItem::widthChanged, this, [this]() { positionStageOverlays(); });
+  connect(m_stageHost, &QQuickItem::heightChanged, this, [this]() { positionStageOverlays(); });
 }
 
 void ViewerApp::positionStageOverlays() {
@@ -774,10 +747,11 @@ void ViewerApp::syncFilmstripVisibility(bool animate) {
   if (animate) {
     QPointer<ViewerApp> self(this);
     Motion::revealHeight(m_filmstripWrap, want, kFilmstripHeight, 190, [self]() {
-      if (!self) return;
-      self->m_sheet->markLayoutDirty();
-      self->m_win->relayoutIfDirty(false);
-      self->positionStageOverlays();
+      auto* raw = self.data();
+      if (!raw) return;
+      raw->m_sheet->markLayoutDirty();
+      raw->m_win->relayoutIfDirty(false);
+      raw->positionStageOverlays();
     });
   } else {
     Motion::stop(m_filmstripWrap, "motion_reveal_h");
@@ -865,7 +839,7 @@ void ViewerApp::syncWatchedFoldersWatcher() {
     if (seen.size() >= kMaxWatchedDirs) return;
     std::error_code ec;
     if (!std::filesystem::is_directory(p, ec)) return;
-    const std::string key = lerpos::viewer::PhotoLibrary::canonicalFolderKey(p);
+    const std::string key = lerp::viewer::PhotoLibrary::canonicalFolderKey(p);
     if (!key.empty() && seen.insert(key).second) {
       desired.push_back(QString::fromStdString(key));
     }
@@ -1029,7 +1003,7 @@ void ViewerApp::loadCurrentImage(bool forceReload) {
 
   const QString pathStr = QString::fromStdString(cur->path.string());
   const QString nameStr = QString::fromStdString(cur->name);
-  const QString sizeStr = QString::fromStdString(lerpos::viewer::ImageCollection::formatBytes(cur->sizeBytes));
+  const QString sizeStr = QString::fromStdString(lerp::viewer::ImageCollection::formatBytes(cur->sizeBytes));
 
   syncFavoriteButton(m_library.isFavorite(cur->path.string()));
   m_windowTitle->setTitle(nameStr);
@@ -1102,6 +1076,4 @@ QImage ViewerApp::transformImage(const QImage& src) const {
   return applyImageTransform(src, m_col.transform());
 }
 
-} // namespace lerpos::viewer::ui
-
-LERPKIT_APP_ENTRY("view", "org.lerp.ImageViewer", "Photos", lerpos::viewer::ui::ViewerApp)
+LERPKIT_APP_ENTRY("view", "org.lerp.ImageViewer", "Photos", lerp::viewer::ui::ViewerApp)

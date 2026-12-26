@@ -5,7 +5,7 @@
 #include "ImageDecodePipeline.hpp"
 #include "PhotoLibrary.h"
 #include "PhotoStageCanvas.hpp"
-#include "lerp/kit/LerpKit.hpp"
+#include <lerp/kit/UI.hpp>
 
 #include <QFileSystemWatcher>
 #include <QImage>
@@ -26,7 +26,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace lerpos::viewer::ui {
+namespace lerp::viewer::ui {
 
 // Main Lerp Photos Application
 class ViewerApp final : public QObject {
@@ -96,7 +96,7 @@ private:
   [[nodiscard]] QString activeSidebarId() const;
   void syncGalleryHeader();
   void onSidebarSelected(const QString& id);
-  void selectSection(lerpos::viewer::LibrarySection sec, std::string key = {});
+  void selectSection(lerp::viewer::LibrarySection sec, std::string key = {});
   void syncSidebarBadges();
   void rebuildSidebar();
   void refreshGalleryView(bool resetScroll);
@@ -113,7 +113,7 @@ private:
   void promptAddWatchedFolder();
 
   // Inspector drawer, EXIF details, lightbox menus & file actions (ViewerInspector.cpp)
-  static PhotoMetaText formatPhotoMeta(const lerpos::viewer::ImageItem& item,
+  static PhotoMetaText formatPhotoMeta(const lerp::viewer::ImageItem& item,
                                        const DecodedEntry& entry,
                                        const QSize& logicalOrig);
   lerp::kit::Label* addFormValueRow(lerp::kit::FormLayout* form, const QString& key);
@@ -158,14 +158,14 @@ private:
   lerp::kit::Window* m_win = nullptr;
   std::shared_ptr<lerp::kit::UiDispatcher<ViewerApp>> m_ui;
   ImageDecodePipeline m_pipeline;
-  lerpos::viewer::PhotoLibrary m_library;
-  lerpos::viewer::LibrarySection m_activeSection = lerpos::viewer::LibrarySection::AllPhotos;
+  lerp::viewer::PhotoLibrary m_library;
+  lerp::viewer::LibrarySection m_activeSection = lerp::viewer::LibrarySection::AllPhotos;
   std::string m_activeKey;
   std::string m_searchQuery;
-  std::vector<lerpos::viewer::PhotoRecord> m_galleryFiltered;
+  std::vector<lerp::viewer::PhotoRecord> m_galleryFiltered;
   std::unordered_set<std::string> m_selectedPaths;
 
-  lerpos::viewer::ImageCollection m_col;
+  lerp::viewer::ImageCollection m_col;
   std::shared_ptr<DecodedEntry> m_currentEntry;
 
   struct BufferedAnimFrame {
@@ -260,4 +260,4 @@ private:
   lerp::kit::FlexItem* m_transformActionRow = nullptr;
 };
 
-} // namespace lerpos::viewer::ui
+} // namespace lerp::viewer::ui
