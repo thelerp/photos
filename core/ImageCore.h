@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace lerpos::viewer {
+namespace lerp::viewer {
 
 struct ImageItem {
   std::filesystem::path path;
@@ -110,4 +110,4 @@ private:
   TransformState m_transform;
 };
 
-} // namespace lerpos::viewer
+} // namespace lerp::viewer

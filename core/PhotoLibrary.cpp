@@ -16,7 +16,7 @@
 #include <ctime>
 #include <unordered_map>
 
-namespace lerpos::viewer {
+namespace lerp::viewer {
 
 namespace {
 
@@ -88,7 +88,7 @@ std::string PhotoLibrary::canonicalFolderKey(const std::filesystem::path& path) 
 
 std::filesystem::path PhotoLibrary::defaultStorePath() {
   const QString home = QDir::homePath();
-  return std::filesystem::path((home + QStringLiteral("/.local/share/lerp/photos/library.json")).toStdString());
+  return std::filesystem::path(QString(home + QStringLiteral("/.local/share/lerp/photos/library.json")).toStdString());
 }
 
 std::vector<std::filesystem::path> PhotoLibrary::defaultScanRoots() {
@@ -558,4 +558,4 @@ void PhotoLibrary::syncFavoriteFlags() {
   }
 }
 
-} // namespace lerpos::viewer
+} // namespace lerp::viewer

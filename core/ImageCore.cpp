@@ -13,7 +13,7 @@
 #include <exiv2/exiv2.hpp>
 #endif
 
-namespace lerpos::viewer {
+namespace lerp::viewer {
 
 namespace {
 
@@ -602,4 +602,4 @@ void ImageCollection::resetTransform() {
   m_transform = {};
 }
 
-} // namespace lerpos::viewer
+} // namespace lerp::viewer

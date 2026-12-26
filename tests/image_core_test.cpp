@@ -14,11 +14,11 @@
 #include <iostream>
 #include <vector>
 
-using lerpos::viewer::ImageCollection;
-using lerpos::viewer::ImageMetadata;
-using lerpos::viewer::LibrarySection;
-using lerpos::viewer::PhotoLibrary;
-using lerpos::viewer::ui::GlycinDecoder;
+using lerp::viewer::ImageCollection;
+using lerp::viewer::ImageMetadata;
+using lerp::viewer::LibrarySection;
+using lerp::viewer::PhotoLibrary;
+using lerp::viewer::ui::GlycinDecoder;
 
 namespace {
 

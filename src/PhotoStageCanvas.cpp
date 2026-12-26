@@ -15,7 +15,7 @@
 #include <cmath>
 #include <utility>
 
-namespace lerpos::viewer::ui {
+namespace lerp::viewer::ui {
 
 using namespace lerp::kit;
 
@@ -453,7 +453,7 @@ HistogramCanvas::HistogramCanvas(QQuickItem* parent)
   connect(&Theme::instance(), &Theme::changed, this, [this]() { update(); });
 }
 
-void HistogramCanvas::setHistogram(const lerpos::viewer::HistogramData& h) {
+void HistogramCanvas::setHistogram(const lerp::viewer::HistogramData& h) {
   m_hist = h;
   update();
 }
@@ -484,7 +484,7 @@ void HistogramCanvas::paint(QPainter* p) {
   auto drawChannel = [&](const auto& bins, const QColor& fill, const QColor& stroke) {
     QPainterPath path;
     path.moveTo(plot.left(), plot.bottom());
-    constexpr int N = static_cast<int>(lerpos::viewer::HistogramData::kBins);
+    constexpr int N = static_cast<int>(lerp::viewer::HistogramData::kBins);
     for (int i = 0; i < N; ++i) {
       const qreal x = plot.left() + plot.width() * (static_cast<qreal>(i) / (N - 1));
       const qreal y = plot.bottom() - plot.height() * std::clamp<qreal>(bins[static_cast<std::size_t>(i)], 0.0, 1.0);
@@ -542,7 +542,7 @@ FilmstripCanvas::~FilmstripCanvas() {
   ThumbnailPool::instance().cancelFor(this);
 }
 
-void FilmstripCanvas::setItems(const std::vector<lerpos::viewer::ImageItem>& items, std::size_t activeIdx) {
+void FilmstripCanvas::setItems(const std::vector<lerp::viewer::ImageItem>& items, std::size_t activeIdx) {
   ThumbnailPool::instance().cancelFor(this);
   m_paths.clear();
   m_paths.reserve(items.size());
@@ -702,4 +702,4 @@ int FilmstripCanvas::indexAt(const QPointF& pos) const noexcept {
   return (within <= kThumbW) ? idx : -1;
 }
 
-} // namespace lerpos::viewer::ui
+} // namespace lerp::viewer::ui

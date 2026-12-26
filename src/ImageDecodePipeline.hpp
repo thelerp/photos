@@ -18,14 +18,14 @@
 #include <unordered_set>
 #include <vector>
 
-namespace lerpos::viewer::ui {
+namespace lerp::viewer::ui {
 
 inline constexpr int kMaxGpuTextureEdge = 8192;
 inline constexpr int kMaxVectorRasterEdge = 4096;
 
 // Applies rotation/flip while guaranteeing GPU-ready premultiplied/opaque format & texture cap.
 [[nodiscard]] QImage applyImageTransform(const QImage& src,
-                                         const lerpos::viewer::TransformState& tr,
+                                         const lerp::viewer::TransformState& tr,
                                          int maxEdge = kMaxGpuTextureEdge);
 
 // Decoded Image Cache Entry (LRU + Streaming Animation + EXIF + Histogram)
@@ -40,8 +40,8 @@ struct DecodedEntry {
   bool isAnimated = false;
   bool hasAlpha = false;
   int firstFrameDelayMs = 0;
-  lerpos::viewer::ImageMetadata exif;
-  lerpos::viewer::HistogramData histogram;
+  lerp::viewer::ImageMetadata exif;
+  lerp::viewer::HistogramData histogram;
   // Streaming Glycin animation session (only attached to active decode, never held idle in LRU cache)
   std::shared_ptr<GlycinAnimationSession> animSession;
   // Bounded fallback animation frames (only for rare non-Glycin animated formats, <= 32 MiB)
@@ -53,7 +53,7 @@ struct DecodedEntry {
 struct SaveJob {
   QString origPath;
   QString targetPath;
-  lerpos::viewer::TransformState transform;
+  lerp::viewer::TransformState transform;
   QImage fallbackImg;
 };
 
@@ -77,8 +77,8 @@ class ImageDecodePipeline final {
 public:
   struct Callbacks {
     std::function<void(std::function<void()>)> postToUi;
-    std::function<void(lerpos::viewer::ImageCollection)> onScanDone;
-    std::function<void(std::vector<lerpos::viewer::PhotoRecord>)> onLibraryScanDone;
+    std::function<void(lerp::viewer::ImageCollection)> onScanDone;
+    std::function<void(std::vector<lerp::viewer::PhotoRecord>)> onLibraryScanDone;
     std::function<void(std::shared_ptr<DecodedEntry>, std::uint64_t gen, bool resetView)> onDecodeDone;
     std::function<void(QImage, std::uint64_t gen)> onVectorRerasterDone;
     std::function<void(AnimFrameResult, std::uint64_t animGen)> onAnimFrameDone;
@@ -100,11 +100,11 @@ public:
   void enqueueVectorReraster(const QString& path,
                              int targetW,
                              int targetH,
-                             lerpos::viewer::TransformState transform,
+                             lerp::viewer::TransformState transform,
                              std::uint64_t gen);
   void enqueueAnimFrame(std::shared_ptr<GlycinAnimationSession> session,
                         const QString& path,
-                        lerpos::viewer::TransformState transform,
+                        lerp::viewer::TransformState transform,
                         bool loop,
                         std::uint64_t animGen);
   void cancelPendingAnimFrames();
@@ -125,4 +125,4 @@ private:
   std::thread m_bgThread;
 };
 
-} // namespace lerpos::viewer::ui
+} // namespace lerp::viewer::ui

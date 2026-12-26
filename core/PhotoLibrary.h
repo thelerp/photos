@@ -10,7 +10,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace lerpos::viewer {
+namespace lerp::viewer {
 
 enum class LibrarySection {
   AllPhotos = 0,
@@ -120,4 +120,4 @@ private:
   std::vector<std::string> m_watchedFolders;
 };
 
-} // namespace lerpos::viewer
+} // namespace lerp::viewer

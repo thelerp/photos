@@ -16,7 +16,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace lerpos::viewer::ui {
+namespace lerp::viewer::ui {
 
 // GPU Mipmapped Zoom / Pan / Checkerboard Photo Stage
 class PhotoStageCanvas final : public QQuickItem {
@@ -112,14 +112,14 @@ class HistogramCanvas final : public QQuickPaintedItem {
 public:
   explicit HistogramCanvas(QQuickItem* parent = nullptr);
 
-  void setHistogram(const lerpos::viewer::HistogramData& h);
+  void setHistogram(const lerp::viewer::HistogramData& h);
   void paint(QPainter* p) override;
 
 protected:
   void itemChange(ItemChange change, const ItemChangeData& value) override;
 
 private:
-  lerpos::viewer::HistogramData m_hist;
+  lerp::viewer::HistogramData m_hist;
 };
 
 // Collapsible Horizontal Thumbnail Filmstrip (Backed by ThumbnailPool)
@@ -128,7 +128,7 @@ public:
   explicit FilmstripCanvas(QQuickItem* parent = nullptr);
   ~FilmstripCanvas() override;
 
-  void setItems(const std::vector<lerpos::viewer::ImageItem>& items, std::size_t activeIdx);
+  void setItems(const std::vector<lerp::viewer::ImageItem>& items, std::size_t activeIdx);
   void setActiveIndex(std::size_t idx);
   void setOnSelect(std::function<void(std::size_t)> cb) { m_onSelect = std::move(cb); }
 
@@ -161,4 +161,4 @@ private:
   std::function<void(std::size_t)> m_onSelect;
 };
 
-} // namespace lerpos::viewer::ui
+} // namespace lerp::viewer::ui

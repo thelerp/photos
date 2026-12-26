@@ -22,7 +22,7 @@
 #undef emit
 #include <glycin.h>
 
-namespace lerpos::viewer::ui {
+namespace lerp::viewer::ui {
 
 namespace {
 
@@ -584,4 +584,4 @@ std::shared_ptr<GlycinAnimationSession> GlycinDecoder::openAnimationSession(cons
   return std::make_shared<GlycinAnimationSession>(std::move(impl));
 }
 
-} // namespace lerpos::viewer::ui
+} // namespace lerp::viewer::ui

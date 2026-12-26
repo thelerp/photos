@@ -13,7 +13,7 @@
 #include <mutex>
 #include <utility>
 
-namespace lerpos::viewer::ui {
+namespace lerp::viewer::ui {
 
 namespace {
 
@@ -104,7 +104,7 @@ std::shared_ptr<DecodedEntry> makeCacheableCopy(const std::shared_ptr<DecodedEnt
 } // namespace
 
 QImage applyImageTransform(const QImage& src,
-                           const lerpos::viewer::TransformState& tr,
+                           const lerp::viewer::TransformState& tr,
                            int maxEdge) {
   if (src.isNull()) return src;
   QImage img = src;
@@ -225,12 +225,12 @@ DecodedEntry decodeImageFromDisk(const QString& pathStr,
     const bool isBgraBytes = false;
 #endif
     if (isRgbaBytes || isBgraBytes) {
-      out.histogram = lerpos::viewer::ImageCollection::computeHistogramRGB32(
+      out.histogram = lerp::viewer::ImageCollection::computeHistogramRGB32(
           out.image.constBits(), out.image.width(), out.image.height(),
           static_cast<int>(out.image.bytesPerLine()), isBgraBytes, isPremul);
     } else {
       QImage histImg = out.image.convertToFormat(QImage::Format_ARGB32);
-      out.histogram = lerpos::viewer::ImageCollection::computeHistogramRGB32(
+      out.histogram = lerp::viewer::ImageCollection::computeHistogramRGB32(
           histImg.constBits(), histImg.width(), histImg.height(),
           static_cast<int>(histImg.bytesPerLine()), true, false);
     }
@@ -241,7 +241,7 @@ DecodedEntry decodeImageFromDisk(const QString& pathStr,
     }
   }
 
-  out.exif = lerpos::viewer::ImageCollection::extractMetadata(pathStr.toStdString());
+  out.exif = lerp::viewer::ImageCollection::extractMetadata(pathStr.toStdString());
   if (out.exif.colorSpace.empty() && !out.colorSpaceName.isEmpty()) {
     out.exif.colorSpace = out.colorSpaceName.toStdString();
   }
@@ -271,13 +271,13 @@ struct ImageDecodePipeline::State {
   QString vectorPath;
   int vectorW = 0;
   int vectorH = 0;
-  lerpos::viewer::TransformState vectorTransform;
+  lerp::viewer::TransformState vectorTransform;
   std::uint64_t vectorGen = 0;
 
   bool hasAnimRequest = false;
   std::shared_ptr<GlycinAnimationSession> animSession;
   QString animPath;
-  lerpos::viewer::TransformState animTransform;
+  lerp::viewer::TransformState animTransform;
   bool animLoop = true;
   std::uint64_t animGen = 0;
 
@@ -368,7 +368,7 @@ void ImageDecodePipeline::start(Callbacks callbacks) {
 
       int vecW = 0;
       int vecH = 0;
-      lerpos::viewer::TransformState transform;
+      lerp::viewer::TransformState transform;
 
       std::shared_ptr<GlycinAnimationSession> animSession;
       bool animLoop = true;
@@ -413,11 +413,11 @@ void ImageDecodePipeline::start(Callbacks callbacks) {
       }
 
       if (kind == JobKind::Scan) {
-        lerpos::viewer::ImageCollection col;
+        lerp::viewer::ImageCollection col;
         if (scanPaths.size() == 1) col.openPath(scanPaths[0]);
         else if (scanPaths.size() > 1) col.openPaths(scanPaths);
         if (st->callbacks.postToUi && st->callbacks.onScanDone) {
-          auto sharedCol = std::make_shared<lerpos::viewer::ImageCollection>(std::move(col));
+          auto sharedCol = std::make_shared<lerp::viewer::ImageCollection>(std::move(col));
           st->callbacks.postToUi([st, sharedCol]() {
             st->callbacks.onScanDone(std::move(*sharedCol));
           });
@@ -528,10 +528,10 @@ void ImageDecodePipeline::start(Callbacks callbacks) {
       }
 
       if (kind == BgKind::LibScan) {
-        auto scanned = lerpos::viewer::PhotoLibrary::scanRoots(libRoots, libFavs);
+        auto scanned = lerp::viewer::PhotoLibrary::scanRoots(libRoots, libFavs);
         if (st->callbacks.postToUi && st->callbacks.onLibraryScanDone) {
           auto sharedScanned =
-              std::make_shared<std::vector<lerpos::viewer::PhotoRecord>>(std::move(scanned));
+              std::make_shared<std::vector<lerp::viewer::PhotoRecord>>(std::move(scanned));
           st->callbacks.postToUi([st, sharedScanned]() {
             st->callbacks.onLibraryScanDone(std::move(*sharedScanned));
           });
@@ -625,7 +625,7 @@ void ImageDecodePipeline::enqueueDecode(const QString& path, int maxEdge,
 void ImageDecodePipeline::enqueueVectorReraster(const QString& path,
                                                 int targetW,
                                                 int targetH,
-                                                lerpos::viewer::TransformState transform,
+                                                lerp::viewer::TransformState transform,
                                                 std::uint64_t gen) {
   {
     std::lock_guard<std::mutex> lk(m_state->mu);
@@ -641,7 +641,7 @@ void ImageDecodePipeline::enqueueVectorReraster(const QString& path,
 
 void ImageDecodePipeline::enqueueAnimFrame(std::shared_ptr<GlycinAnimationSession> session,
                                            const QString& path,
-                                           lerpos::viewer::TransformState transform,
+                                           lerp::viewer::TransformState transform,
                                            bool loop,
                                            std::uint64_t animGen) {
   {
@@ -690,4 +690,4 @@ void ImageDecodePipeline::invalidateCache(const QString& path) {
   m_state->invalidateCacheLocked(path);
 }
 
-} // namespace lerpos::viewer::ui
+} // namespace lerp::viewer::ui

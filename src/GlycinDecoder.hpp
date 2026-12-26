@@ -8,7 +8,7 @@
 #include <string>
 #include <unordered_set>
 
-namespace lerpos::viewer::ui {
+namespace lerp::viewer::ui {
 
 class GlycinAnimationSession;
 
@@ -82,4 +82,4 @@ public:
                                                    const QString& fallbackExt = {});
 };
 
-} // namespace lerpos::viewer::ui
+} // namespace lerp::viewer::ui
