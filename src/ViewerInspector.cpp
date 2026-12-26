@@ -15,19 +15,30 @@
 #include <filesystem>
 #include <utility>
 
-namespace lerpos::viewer::ui {
-
 using namespace lerp::kit;
+using lerp::viewer::ui::ViewerApp;
 
-ViewerApp::PhotoMetaText ViewerApp::formatPhotoMeta(const lerpos::viewer::ImageItem& item,
+namespace {
+auto makeInspectorIconBtn(IconId icon, std::function<void()> onClick) {
+  return ui::Btn(icon)
+      .iconSize(13.0)
+      .variant(ButtonVariant::Ghost)
+      .circular(true)
+      .controlHeight(Tokens::ControlSize::Xs)
+      .fixedWidth(Tokens::ControlSize::Xs)
+      .onClick(std::move(onClick));
+}
+} // namespace
+
+ViewerApp::PhotoMetaText ViewerApp::formatPhotoMeta(const lerp::viewer::ImageItem& item,
                                                     const DecodedEntry& entry,
                                                     const QSize& logicalOrig) {
   PhotoMetaText out;
   const int w = logicalOrig.width();
   const int h = logicalOrig.height();
-  out.aspect = QString::fromStdString(lerpos::viewer::ImageCollection::formatAspectRatio(w, h));
-  out.mp = QString::fromStdString(lerpos::viewer::ImageCollection::formatMegapixels(w, h));
-  out.bytes = QString::fromStdString(lerpos::viewer::ImageCollection::formatBytes(item.sizeBytes));
+  out.aspect = QString::fromStdString(lerp::viewer::ImageCollection::formatAspectRatio(w, h));
+  out.mp = QString::fromStdString(lerp::viewer::ImageCollection::formatMegapixels(w, h));
+  out.bytes = QString::fromStdString(lerp::viewer::ImageCollection::formatBytes(item.sizeBytes));
   out.colorSpace = entry.exif.colorSpace.empty()
                        ? QStringLiteral("sRGB")
                        : QString::fromStdString(entry.exif.colorSpace);
@@ -36,13 +47,12 @@ ViewerApp::PhotoMetaText ViewerApp::formatPhotoMeta(const lerpos::viewer::ImageI
 }
 
 Label* ViewerApp::addFormValueRow(FormLayout* form, const QString& key) {
-  auto* v = new Label();
-  v->setText(QStringLiteral("—"));
-  v->setFontSize(Tokens::Type::Label);
-  v->setFontWeight(QFont::Medium);
-  v->setColorRole(ColorRole::Text);
-  v->setTextAlign(TextAlign::End);
-  v->setElide(TextElide::Left);
+  namespace ui = lerp::kit::ui;
+  Label* v = ui::Text(QStringLiteral("—"))
+      .font(Tokens::Type::Label, QFont::Medium)
+      .color(ColorRole::Text)
+      .align(TextAlign::End)
+      .elide(TextElide::Left);
   form->addRow(key, v, 1.0);
   return v;
 }
@@ -50,46 +60,10 @@ Label* ViewerApp::addFormValueRow(FormLayout* form, const QString& key) {
 // Collapsible Right Inspector Drawer (Native FormLayout + Histogram)
 
 void ViewerApp::buildInspectorDrawer() {
-  m_inspectorWrap = new FlexItem(FlexDirection::Row);
-  m_inspectorWrap->setFixedWidth(kInspectorWidth);
-  m_inspectorWrap->setVisibleInLayout(false);
-  m_inspectorWrap->addChild(new Divider(true), 0.0);
-
-  m_inspector = new FlexItem(FlexDirection::Column);
-  m_inspector->setBackground(ColorRole::SidebarBg, Tokens::Radius::None);
-  m_inspector->setPadding(Tokens::Space::Md, Tokens::Space::Md);
-  m_inspector->setSpacing(Tokens::Space::Md);
-  m_inspectorWrap->addChild(m_inspector, 1.0);
-
-  auto* insHead = new FlexItem(FlexDirection::Row);
-  insHead->setAlign(FlexAlign::Center);
-  insHead->setSpacing(Tokens::Space::Xs);
-  auto* insTitle = new Label();
-  insTitle->setText(QStringLiteral("Inspector"));
-  insTitle->setFontSize(Tokens::Type::BodySm);
-  insTitle->setFontWeight(QFont::DemiBold);
-  insTitle->setColorRole(ColorRole::Text);
-  insHead->addChild(insTitle, 1.0);
-
-  insHead->addChild(makeIconButton(IconId::FileText, [this]() { showPhotoDetailsSheet(); },
-                                   Tokens::ControlSize::Xs, 13.0, ButtonVariant::Ghost, true),
-                    0.0);
-  insHead->addChild(makeIconButton(IconId::X, [this]() { toggleInspector(); },
-                                   Tokens::ControlSize::Xs, 13.0, ButtonVariant::Ghost, true),
-                    0.0);
-  m_inspector->addChild(insHead, 0.0);
-
-  auto* insScroll = new ScrollView();
-  insScroll->setContentPadding(Tokens::Space::None, Tokens::Space::None);
-  insScroll->setContentSpacing(Tokens::Space::Md);
-  m_inspector->addChild(insScroll, 1.0);
-
+  namespace ui = lerp::kit::ui;
   m_histogram = new HistogramCanvas();
-  insScroll->content()->addChild(m_histogram, 0.0);
 
-  auto* fileForm = new FormLayout();
-  fileForm->setLabelWidth(82.0);
-  fileForm->addSection(QStringLiteral("File"));
+  FormLayout* fileForm = ui::FormLayout().labelWidth(82.0).section(QStringLiteral("File"));
   m_insName = addFormValueRow(fileForm, QStringLiteral("Name"));
   m_insDims = addFormValueRow(fileForm, QStringLiteral("Size"));
   m_insAspect = addFormValueRow(fileForm, QStringLiteral("Aspect"));
@@ -98,73 +72,92 @@ void ViewerApp::buildInspectorDrawer() {
   m_insColor = addFormValueRow(fileForm, QStringLiteral("Color"));
   m_insTransform = addFormValueRow(fileForm, QStringLiteral("Transform"));
   m_insFolder = addFormValueRow(fileForm, QStringLiteral("Folder"));
-  insScroll->content()->addChild(fileForm, 0.0);
 
   // Camera / EXIF section (auto-hidden when image has no camera EXIF)
-  m_exifBox = new FormLayout();
-  m_exifBox->setLabelWidth(82.0);
-  m_exifBox->addSection(QStringLiteral("Camera & EXIF"));
+  m_exifBox = ui::FormLayout()
+      .labelWidth(82.0)
+      .section(QStringLiteral("Camera & EXIF"))
+      .also([](FormLayout* f) { f->setVisibleInLayout(false); });
   m_insCamera = addFormValueRow(m_exifBox, QStringLiteral("Camera"));
   m_insLens = addFormValueRow(m_exifBox, QStringLiteral("Lens"));
   m_insExposure = addFormValueRow(m_exifBox, QStringLiteral("Exposure"));
   m_insDate = addFormValueRow(m_exifBox, QStringLiteral("Captured"));
-  m_exifBox->setVisibleInLayout(false);
-  insScroll->content()->addChild(m_exifBox, 0.0);
 
-  // Quick Actions Footer
-  auto* actionRow = new FlexItem(FlexDirection::Row);
-  actionRow->setSpacing(Tokens::Space::Sm);
-
-  auto* wpBtn = new Button();
-  wpBtn->setText(QStringLiteral("Wallpaper"));
-  wpBtn->setIcon(IconId::Wallpaper);
-  wpBtn->setIconSize(13.0);
-  wpBtn->setFontSize(Tokens::Type::Label);
-  wpBtn->setVariant(ButtonVariant::Subtle);
-  wpBtn->setRadius(Tokens::Radius::Md);
-  wpBtn->setControlHeight(Tokens::ControlSize::Md);
-  wpBtn->setOnClick([this]() { setAsWallpaper(); });
-  actionRow->addChild(wpBtn, 1.0);
-
-  auto* copyBtn = new Button();
-  copyBtn->setText(QStringLiteral("Copy"));
-  copyBtn->setIcon(IconId::Copy);
-  copyBtn->setIconSize(13.0);
-  copyBtn->setFontSize(Tokens::Type::Label);
-  copyBtn->setVariant(ButtonVariant::Subtle);
-  copyBtn->setRadius(Tokens::Radius::Md);
-  copyBtn->setControlHeight(Tokens::ControlSize::Md);
-  copyBtn->setOnClick([this]() { copyCurrentImage(); });
-  actionRow->addChild(copyBtn, 1.0);
-  m_inspector->addChild(actionRow, 0.0);
-
-  m_transformActionRow = new FlexItem(FlexDirection::Row);
-  m_transformActionRow->setSpacing(Tokens::Space::Sm);
-  m_transformActionRow->setVisibleInLayout(false);
-
-  auto* saveCopyBtn = new Button();
-  saveCopyBtn->setText(QStringLiteral("Save Copy"));
-  saveCopyBtn->setIcon(IconId::Save);
-  saveCopyBtn->setIconSize(13.0);
-  saveCopyBtn->setFontSize(Tokens::Type::Label);
-  saveCopyBtn->setVariant(ButtonVariant::Primary);
-  saveCopyBtn->setRadius(Tokens::Radius::Md);
-  saveCopyBtn->setControlHeight(Tokens::ControlSize::Md);
-  saveCopyBtn->setOnClick([this]() { saveTransformedCopy(); });
-  m_transformActionRow->addChild(saveCopyBtn, 1.0);
-
-  auto* resetBtn = new Button();
-  resetBtn->setText(QStringLiteral("Reset"));
-  resetBtn->setFontSize(Tokens::Type::Label);
-  resetBtn->setVariant(ButtonVariant::Subtle);
-  resetBtn->setRadius(Tokens::Radius::Md);
-  resetBtn->setControlHeight(Tokens::ControlSize::Md);
-  resetBtn->setOnClick([this]() {
-    m_col.resetTransform();
-    applyTransformToDisplay(true);
-  });
-  m_transformActionRow->addChild(resetBtn, 0.0);
-  m_inspector->addChild(m_transformActionRow, 0.0);
+  m_inspectorWrap = ui::HStack()
+      .fixedWidth(kInspectorWidth)
+      .visible(false)
+      .children(
+          ui::Divider(true),
+          ui::VStack()
+              .ref(m_inspector)
+              .bg(ColorRole::SidebarBg, Tokens::Radius::None)
+              .padding(Tokens::Space::Md, Tokens::Space::Md)
+              .spacing(Tokens::Space::Md)
+              .grow(1.0)
+              .children(
+                  ui::HStack()
+                      .align(FlexAlign::Center)
+                      .spacing(Tokens::Space::Xs)
+                      .children(
+                          ui::Text(QStringLiteral("Inspector"))
+                              .font(Tokens::Type::BodySm, QFont::DemiBold)
+                              .color(ColorRole::Text)
+                              .grow(1.0),
+                          makeInspectorIconBtn(IconId::FileText, [this]() { showPhotoDetailsSheet(); }),
+                          makeInspectorIconBtn(IconId::X, [this]() { toggleInspector(); })),
+                  ui::Scroll()
+                      .contentPadding(Tokens::Space::None, Tokens::Space::None)
+                      .contentSpacing(Tokens::Space::Md)
+                      .grow(1.0)
+                      .children(
+                          ui::Child(m_histogram, 0.0),
+                          ui::Child(fileForm, 0.0),
+                          ui::Child(m_exifBox, 0.0)),
+                  // Quick Actions Footer
+                  ui::HStack()
+                      .spacing(Tokens::Space::Sm)
+                      .children(
+                          ui::Btn(QStringLiteral("Wallpaper"))
+                              .icon(IconId::Wallpaper)
+                              .iconSize(13.0)
+                              .font(Tokens::Type::Label, QFont::Medium)
+                              .variant(ButtonVariant::Subtle)
+                              .radius(Tokens::Radius::Md)
+                              .controlHeight(Tokens::ControlSize::Md)
+                              .onClick([this]() { setAsWallpaper(); })
+                              .grow(1.0),
+                          ui::Btn(QStringLiteral("Copy"))
+                              .icon(IconId::Copy)
+                              .iconSize(13.0)
+                              .font(Tokens::Type::Label, QFont::Medium)
+                              .variant(ButtonVariant::Subtle)
+                              .radius(Tokens::Radius::Md)
+                              .controlHeight(Tokens::ControlSize::Md)
+                              .onClick([this]() { copyCurrentImage(); })
+                              .grow(1.0)),
+                  ui::HStack()
+                      .ref(m_transformActionRow)
+                      .spacing(Tokens::Space::Sm)
+                      .visible(false)
+                      .children(
+                          ui::Btn(QStringLiteral("Save Copy"))
+                              .icon(IconId::Save)
+                              .iconSize(13.0)
+                              .font(Tokens::Type::Label, QFont::Medium)
+                              .variant(ButtonVariant::Primary)
+                              .radius(Tokens::Radius::Md)
+                              .controlHeight(Tokens::ControlSize::Md)
+                              .onClick([this]() { saveTransformedCopy(); })
+                              .grow(1.0),
+                          ui::Btn(QStringLiteral("Reset"))
+                              .font(Tokens::Type::Label, QFont::Medium)
+                              .variant(ButtonVariant::Subtle)
+                              .radius(Tokens::Radius::Md)
+                              .controlHeight(Tokens::ControlSize::Md)
+                              .onClick([this]() {
+                                m_col.resetTransform();
+                                applyTransformToDisplay(true);
+                              }))));
 
   m_lightboxWrap->addChild(m_inspectorWrap, 0.0);
 }
@@ -174,9 +167,10 @@ void ViewerApp::toggleInspector() {
   m_infoBtn->setActive(m_inspectorOpen);
   QPointer<ViewerApp> self(this);
   Motion::revealWidth(m_inspectorWrap, m_inspectorOpen, kInspectorWidth, nullptr, 200, [self]() {
-    if (!self) return;
-    self->m_win->relayoutIfDirty(false);
-    self->positionStageOverlays();
+    auto* raw = self.data();
+    if (!raw) return;
+    raw->m_win->relayoutIfDirty(false);
+    raw->positionStageOverlays();
   });
   m_win->relayoutIfDirty(true);
   positionStageOverlays();
@@ -253,42 +247,34 @@ void ViewerApp::applyTransformToDisplay(bool resetView) {
 }
 
 void ViewerApp::showPhotoDetailsSheet() {
+  namespace ui = lerp::kit::ui;
   const auto* cur = m_col.current();
   if (!cur || !m_currentEntry) return;
 
-  auto* scroll = new ScrollView();
-  scroll->setContentPadding(Tokens::Space::Xs, Tokens::Space::None);
-  scroll->setContentSpacing(Tokens::Space::Md);
-  scroll->setImplicitHeight(360.0);
-  scroll->setHeight(360.0);
-
   auto makeDetailRow = [](IconId ic, const QString& title, const QString& value) {
-    auto* row = new ActionRow();
-    row->setIcon(ic);
-    row->setTitle(title);
-    row->setSubtitle(value.isEmpty() ? QStringLiteral("—") : value);
-    return row;
+    return ui::ActionRow(title)
+        .icon(ic)
+        .subtitle(value.isEmpty() ? QStringLiteral("—") : value);
   };
 
   const QSize sz = m_currentEntry->origSize;
   const PhotoMetaText meta = formatPhotoMeta(*cur, *m_currentEntry, sz);
 
-  auto* fileGrp = new PreferencesGroup();
-  fileGrp->setTitle(QStringLiteral("File & Image"));
-  fileGrp->addRow(makeDetailRow(IconId::FileText, QStringLiteral("Filename"), QString::fromStdString(cur->name)));
-  fileGrp->addRow(makeDetailRow(IconId::Maximize2, QStringLiteral("Dimensions"),
-                                QStringLiteral("%1 × %2 (%3 · %4)").arg(sz.width()).arg(sz.height()).arg(meta.mp, meta.aspect)));
-  fileGrp->addRow(makeDetailRow(IconId::Gallery, QStringLiteral("Format & Size"),
-                                QStringLiteral("%1 · %2").arg(m_currentEntry->format, meta.bytes)));
-  fileGrp->addRow(makeDetailRow(IconId::Palette, QStringLiteral("Color Space"), meta.colorSpace));
-  fileGrp->addRow(makeDetailRow(IconId::Folder, QStringLiteral("Location"),
-                                QFileInfo(QString::fromStdString(cur->path.string())).absolutePath()));
-  scroll->content()->addChild(fileGrp, 0.0);
+  PreferencesGroup* fileGrp = ui::PreferencesGroup(QStringLiteral("File & Image"))
+      .rows(
+          makeDetailRow(IconId::FileText, QStringLiteral("Filename"), QString::fromStdString(cur->name)),
+          makeDetailRow(IconId::Maximize2, QStringLiteral("Dimensions"),
+                        QStringLiteral("%1 × %2 (%3 · %4)").arg(sz.width()).arg(sz.height()).arg(meta.mp, meta.aspect)),
+          makeDetailRow(IconId::Gallery, QStringLiteral("Format & Size"),
+                        QStringLiteral("%1 · %2").arg(m_currentEntry->format, meta.bytes)),
+          makeDetailRow(IconId::Palette, QStringLiteral("Color Space"), meta.colorSpace),
+          makeDetailRow(IconId::Folder, QStringLiteral("Location"),
+                        QFileInfo(QString::fromStdString(cur->path.string())).absolutePath()));
 
   const auto& ex = m_currentEntry->exif;
+  PreferencesGroup* exifGrp = nullptr;
   if (ex.hasCameraInfo() || !ex.dateTaken.empty()) {
-    auto* exifGrp = new PreferencesGroup();
-    exifGrp->setTitle(QStringLiteral("Camera & EXIF"));
+    exifGrp = ui::PreferencesGroup(QStringLiteral("Camera & EXIF"));
     if (!ex.camera.empty())
       exifGrp->addRow(makeDetailRow(IconId::Camera, QStringLiteral("Camera"), QString::fromStdString(ex.camera)));
     if (!ex.lens.empty())
@@ -298,30 +284,32 @@ void ViewerApp::showPhotoDetailsSheet() {
       exifGrp->addRow(makeDetailRow(IconId::Sliders, QStringLiteral("Exposure"), QString::fromStdString(exp)));
     if (!ex.dateTaken.empty())
       exifGrp->addRow(makeDetailRow(IconId::Calendar, QStringLiteral("Captured"), QString::fromStdString(ex.dateTaken)));
-    scroll->content()->addChild(exifGrp, 0.0);
   }
 
-  auto* actGrp = new PreferencesGroup();
-  actGrp->setTitle(QStringLiteral("Actions"));
-  auto* wpRow = new ButtonRow();
-  wpRow->setTitle(QStringLiteral("Set as Desktop Wallpaper"));
-  wpRow->setStartIcon(IconId::Wallpaper);
-  wpRow->setTone(RowTone::Suggested);
-  wpRow->setOnActivated([this]() {
-    m_win->hideOverlay();
-    setAsWallpaper();
-  });
-  actGrp->addRow(wpRow);
+  PreferencesGroup* actGrp = ui::PreferencesGroup(QStringLiteral("Actions"))
+      .rows(
+          ui::ButtonRow(QStringLiteral("Set as Desktop Wallpaper"))
+              .startIcon(IconId::Wallpaper)
+              .tone(RowTone::Suggested)
+              .onActivated([this]() {
+                m_win->hideOverlay();
+                setAsWallpaper();
+              }),
+          ui::ButtonRow(QStringLiteral("Copy Image to Clipboard"))
+              .startIcon(IconId::Copy)
+              .onActivated([this]() {
+                m_win->hideOverlay();
+                copyCurrentImage();
+              }));
 
-  auto* copyRow = new ButtonRow();
-  copyRow->setTitle(QStringLiteral("Copy Image to Clipboard"));
-  copyRow->setStartIcon(IconId::Copy);
-  copyRow->setOnActivated([this]() {
-    m_win->hideOverlay();
-    copyCurrentImage();
-  });
-  actGrp->addRow(copyRow);
-  scroll->content()->addChild(actGrp, 0.0);
+  ScrollView* scroll = ui::Scroll()
+      .contentPadding(Tokens::Space::Xs, Tokens::Space::None)
+      .contentSpacing(Tokens::Space::Md)
+      .height(360.0)
+      .children(
+          ui::Child(fileGrp, 0.0),
+          ui::When(exifGrp != nullptr, [exifGrp]() { return ui::Child(exifGrp, 0.0); }),
+          ui::Child(actGrp, 0.0));
 
   BottomSheetSpec spec;
   spec.title = QStringLiteral("Photo Details");
@@ -414,7 +402,7 @@ void ViewerApp::promptOpenPath() {
     spec.currentFolder = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
   }
   QStringList imagePatterns;
-  const auto exts = lerpos::viewer::ImageCollection::supportedExtensions();
+  const auto exts = lerp::viewer::ImageCollection::supportedExtensions();
   imagePatterns.reserve(static_cast<qsizetype>(exts.size()));
   for (std::string_view ext : exts) {
     imagePatterns.push_back(QStringLiteral("*") + QString::fromUtf8(ext.data(), static_cast<qsizetype>(ext.size())));
@@ -594,5 +582,3 @@ void ViewerApp::showShortcuts() {
       }},
   });
 }
-
-} // namespace lerpos::viewer::ui
