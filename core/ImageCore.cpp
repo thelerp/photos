@@ -82,7 +82,11 @@ bool exifInt(const Exiv2::ExifData& exif, const char* key, std::int64_t& outVal)
   try {
     auto it = exif.findKey(Exiv2::ExifKey(key));
     if (it == exif.end() || it->count() == 0) return false;
+#if EXIV2_TEST_VERSION(0, 28, 0)
     outVal = it->toInt64(0);
+#else
+    outVal = static_cast<std::int64_t>(it->toLong(0));
+#endif
     return true;
   } catch (...) {
     return false;
@@ -239,7 +243,7 @@ ImageMetadata ImageCollection::extractMetadata(const std::filesystem::path& path
 #ifdef LERP_VIEWER_HAS_EXIV2
   try {
     auto image = Exiv2::ImageFactory::open(path.string());
-    if (!image) return meta;
+    if (!image.get()) return meta;
     image->readMetadata();
     const Exiv2::ExifData& exif = image->exifData();
     if (!exif.empty()) {
@@ -357,7 +361,7 @@ std::optional<std::int64_t> ImageCollection::extractDateTakenEpoch(const std::fi
 #ifdef LERP_VIEWER_HAS_EXIV2
   try {
     auto image = Exiv2::ImageFactory::open(path.string());
-    if (!image) return std::nullopt;
+    if (!image.get()) return std::nullopt;
     image->readMetadata();
     const Exiv2::ExifData& exif = image->exifData();
     if (exif.empty()) return std::nullopt;
